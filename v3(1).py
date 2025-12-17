@@ -1,126 +1,136 @@
 import pygame
 import math
-import random
 
 pygame.init()
 
+# ---------------- WINDOW SETUP ----------------
 WIDTH, HEIGHT = 800, 800
 screen = pygame.display.set_mode((WIDTH, HEIGHT))
-pygame.display.set_caption("Braitenberg Vehicles - Type 3")
+pygame.display.set_caption("Braitenberg Vehicles – Type 3 (Correct Logic)")
 
-font = pygame.font.SysFont("Arial", 16)
-small_font = pygame.font.SysFont("Arial", 14)
 clock = pygame.time.Clock()
-fps = 60
+font = pygame.font.SysFont("Arial", 14)
 
-WHITE = (255, 255, 255)
+# ---------------- COLORS ----------------
 BLACK = (0, 0, 0)
+WHITE = (255, 255, 255)
 YELLOW = (255, 255, 0)
-RED = (255, 50, 50)
-BLUE = (50, 50, 255)
+RED = (255, 80, 80)
+BLUE = (80, 80, 255)
 GREEN = (0, 255, 0)
+ORANGE = (255, 165, 0)
 CYAN = (0, 255, 255)
 MAGENTA = (255, 0, 255)
-ORANGE = (255, 165, 0)
 
-
+# ---------------- STIMULUS ----------------
 class Stimulus:
-    def __init__(self, position, color, label):
-        self.position = pygame.math.Vector2(position)
+    def __init__(self, pos, color, label):
+        self.pos = pygame.math.Vector2(pos)
         self.color = color
-        self.radius = 60
         self.label = label
+        self.radius = 50
 
-    def draw(self, surface):
-        pygame.draw.circle(surface, self.color, self.position, self.radius)
-        label_surf = font.render(self.label, True, BLACK)
-        surface.blit(label_surf, self.position - pygame.math.Vector2(20, -self.radius - 10))
+    def draw(self):
+        pygame.draw.circle(screen, self.color, self.pos, self.radius)
+        text = font.render(self.label, True, BLACK)
+        screen.blit(text, self.pos + pygame.math.Vector2(-25, -70))
 
-
+# ---------------- VEHICLE ----------------
 class Vehicle:
-    def __init__(self, position, direction, behavior_type, color, label):
-        self.position = pygame.math.Vector2(position)
-        self.direction = direction  # In degrees
-        self.radius = 20  # Increased size
-        self.sensor_offset = 30
-        self.behavior_type = behavior_type  # "3a", "3b", or "3c"
+    def __init__(self, pos, behavior, color, label):
+        self.pos = pygame.math.Vector2(pos)
+        self.angle = 0
+        self.behavior = behavior
         self.color = color
         self.label = label
 
-    def draw(self, surface):
-        pygame.draw.circle(surface, self.color, self.position, self.radius)
-        pygame.draw.circle(surface, GREEN, self.get_sensor_position(), 6)
-        # Draw label near the vehicle
-        label_surface = small_font.render(self.label, True, WHITE)
-        label_pos = self.position + pygame.math.Vector2(-self.radius, -self.radius - 20)
-        surface.blit(label_surface, label_pos)
+        self.radius = 15
+        self.sensor_offset = 25
+        self.speed = 2
 
-    def get_sensor_position(self):
-        return self.position + pygame.math.Vector2(0, -self.sensor_offset).rotate(self.direction)
+    # ---------- SENSOR POSITIONS ----------
+    def sensor(self, offset_angle):
+        return self.pos + pygame.math.Vector2(
+            0, -self.sensor_offset
+        ).rotate(self.angle + offset_angle)
 
+    # ---------- DRAW ----------
+    def draw(self):
+        pygame.draw.circle(screen, self.color, self.pos, self.radius)
+
+        left = self.sensor(-30)
+        right = self.sensor(30)
+
+        pygame.draw.circle(screen, GREEN, left, 4)
+        pygame.draw.circle(screen, GREEN, right, 4)
+
+        text = font.render(self.label, True, WHITE)
+        screen.blit(text, self.pos + pygame.math.Vector2(-30, -35))
+
+    # ---------- MOVE ----------
     def move(self, stimuli):
-        if self.behavior_type == "3a":
-            self.inhibitory_move(stimuli[0], crossed=False)
-        elif self.behavior_type == "3b":
-            self.inhibitory_move(stimuli[0], crossed=True)
-        elif self.behavior_type == "3c":
-            self.complex_move(stimuli)
+        if self.behavior == "3a":
+            self.type3(stimuli[0], crossed=False)
+        elif self.behavior == "3b":
+            self.type3(stimuli[0], crossed=True)
+        elif self.behavior == "3c":
+            self.type3c(stimuli)
 
-    def inhibitory_move(self, stimulus, crossed=False):
-        sensor = self.get_sensor_position()
-        distance = sensor.distance_to(stimulus.position)
-        speed = max(0, min(5, 5000 / (distance**2 + 1)))
-        angle_to_stimulus = math.degrees(math.atan2(
-            stimulus.position.y - self.position.y,
-            stimulus.position.x - self.position.x
-        ))
+    # ---------- TYPE 3a & 3b ----------
+    def type3(self, stimulus, crossed):
+        L = self.sensor(-30)
+        R = self.sensor(30)
+
+        dL = L.distance_to(stimulus.pos)
+        dR = R.distance_to(stimulus.pos)
+
+        sL = 3000 / (dL**2 + 1)
+        sR = 3000 / (dR**2 + 1)
 
         if crossed:
-            self.direction = (angle_to_stimulus + 180) % 360
+            turn = sL - sR
         else:
-            self.direction = angle_to_stimulus
+            turn = sR - sL
 
-        direction_vector = pygame.math.Vector2(0, -1).rotate(self.direction)
-        self.position += direction_vector * speed
+        self.angle += turn * 0.05
+        self.pos += pygame.math.Vector2(0, -1).rotate(self.angle) * self.speed
 
-    def complex_move(self, stimuli):
-        total_force = pygame.math.Vector2(0, 0)
+    # ---------- TYPE 3c ----------
+    def type3c(self, stimuli):
+        force = pygame.math.Vector2(0, 0)
 
-        for stimulus, wiring in zip(stimuli, ["exc_uncrossed", "exc_crossed", "inh_uncrossed", "inh_crossed"]):
-            to_stimulus = stimulus.position - self.position
-            distance = max(to_stimulus.length(), 1)
-            direction = to_stimulus.normalize()
-            influence = 1000 / (distance**2 + 1)
+        for stim in stimuli:
+            vec = stim.pos - self.pos
+            dist = max(vec.length(), 1)
+            vec.normalize_ip()
 
-            if wiring == "exc_uncrossed":
-                total_force += direction * influence
-            elif wiring == "exc_crossed":
-                total_force -= direction * influence
-            elif wiring == "inh_uncrossed":
-                total_force -= direction * (influence * 0.5)
-            elif wiring == "inh_crossed":
-                total_force += direction * (influence * 0.5)
+            strength = 800 / (dist**2 + 1)
 
-        if total_force.length() > 0:
-            self.direction = math.degrees(math.atan2(-total_force.y, -total_force.x)) + 180
-            self.position += total_force.normalize() * min(total_force.length() * 0.05, 3)
+            if stim.label in ["Oxygen", "Organic"]:
+                force += vec * strength
+            else:
+                force -= vec * strength
 
+        if force.length() > 0:
+            self.angle = force.angle_to(pygame.math.Vector2(0, -1))
+            self.pos += force.normalize() * 2
 
-# Stimuli for each environmental quality
+# ---------------- STIMULI ----------------
 stimuli = [
-    Stimulus((200, 200), YELLOW, "Light"),     # for 3a/3b
-    Stimulus((600, 200), RED, "Heat"),         # for 3c
-    Stimulus((200, 600), BLUE, "Oxygen"),      # for 3c
-    Stimulus((600, 600), ORANGE, "Organic")    # for 3c
+    Stimulus((200, 200), YELLOW, "Light"),
+    Stimulus((600, 200), RED, "Heat"),
+    Stimulus((200, 600), BLUE, "Oxygen"),
+    Stimulus((600, 600), ORANGE, "Organic"),
 ]
 
-# Vehicles
+# ---------------- VEHICLES ----------------
 vehicles = [
-    Vehicle((100, 400), 0, "3a", CYAN, "3a: Faces stimulus (slows down)"),
-    Vehicle((400, 700), 0, "3b", MAGENTA, "3b: Turns away (slows down)"),
-    Vehicle((700, 400), 0, "3c", WHITE, "3c: Seeks O2/organic, avoids heat/light")
+    Vehicle((100, 400), "3a", CYAN, "3a: approaches"),
+    Vehicle((400, 700), "3b", MAGENTA, "3b: avoids"),
+    Vehicle((700, 400), "3c", WHITE, "3c: survival"),
 ]
 
+# ---------------- MAIN LOOP ----------------
 running = True
 while running:
     for event in pygame.event.get():
@@ -129,16 +139,14 @@ while running:
 
     screen.fill(BLACK)
 
-    # Draw stimuli
-    for stim in stimuli:
-        stim.draw(screen)
+    for s in stimuli:
+        s.draw()
 
-    # Move and draw vehicles
-    for vehicle in vehicles:
-        vehicle.move(stimuli)
-        vehicle.draw(screen)
+    for v in vehicles:
+        v.move(stimuli)
+        v.draw()
 
     pygame.display.flip()
-    clock.tick(fps)
+    clock.tick(60)
 
 pygame.quit()
